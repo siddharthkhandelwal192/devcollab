@@ -5,7 +5,7 @@ import { useParams, useSearchParams } from "next/navigation";
 import { useCollabRoom } from "@/lib/collab/useCollabRoom";
 import Editor from "@monaco-editor/react";
 import type * as monaco from "monaco-editor";
-import { MonacoBinding } from "y-monaco";
+const { MonacoBinding } = await import("y-monaco");
 
 export default function RoomPage() {
   const params = useParams<{ roomId: string }>();
