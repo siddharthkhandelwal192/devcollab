@@ -1,0 +1,19 @@
+{
+  "name": "devcollab",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @devcollab/server & npm run dev -w @devcollab/web",
+    "dev:web": "npm run dev -w @devcollab/web",
+    "dev:server": "npm run dev -w @devcollab/server",
+    "lint": "npm run lint -ws --if-present",
+    "typecheck": "npm run typecheck -ws --if-present"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
