@@ -15,8 +15,8 @@ export default function Home() {
                 DevCollab
               </h1>
               <p className="mt-2 text-sm leading-6 text-zinc-300">
-                A fast, production-aware collaborative code editor powered by
-                WebSockets and CRDTs.
+                A room-based collaborative code editor powered by WebSockets
+                and CRDTs.
               </p>
             </div>
             <div className="text-right text-xs text-zinc-400">
@@ -56,8 +56,8 @@ export default function Home() {
             Backend expected at{" "}
             <span className="font-mono text-zinc-400">
               http://localhost:4000
-            </span>
-            . You’ll be able to deploy web to Vercel and server to Render/Railway.
+            </span>{" "}
+            during local development.
           </div>
         </div>
       </main>

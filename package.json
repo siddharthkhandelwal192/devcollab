@@ -10,8 +10,10 @@
     "dev": "npm run dev -w @devcollab/server & npm run dev -w @devcollab/web",
     "dev:web": "npm run dev -w @devcollab/web",
     "dev:server": "npm run dev -w @devcollab/server",
-    "lint": "npm run lint -ws --if-present",
-    "typecheck": "npm run typecheck -ws --if-present"
+    "build": "npm run build --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "check": "npm run lint && npm run typecheck && npm run build"
   },
   "engines": {
     "node": ">=20"

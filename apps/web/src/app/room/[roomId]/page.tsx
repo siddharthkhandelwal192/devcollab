@@ -19,7 +19,7 @@ export default function RoomPage() {
 
   const { status, participants, text, awareness } = useCollabRoom({ roomId, name });
   const [language, setLanguage] = useState<"javascript" | "python" | "java">("javascript");
-  const bindingRef = useRef<MonacoBinding | null>(null);
+  const bindingRef = useRef<InstanceType<typeof MonacoBinding> | null>(null);
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
 
   const theme = "vs-dark";
@@ -151,4 +151,3 @@ export default function RoomPage() {
     </div>
   );
 }
-
