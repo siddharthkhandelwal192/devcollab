@@ -1,0 +1,62 @@
+name: Feature request
+description: Propose an improvement to DevCollab
+title: "[Feature]: "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the user or maintainer problem before prescribing an implementation. Roadmap items are not commitments.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem being solved
+      description: Who experiences the problem, and what outcome is difficult today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposed-solution
+    attributes:
+      label: Proposed solution
+      description: Describe the behaviour you would like and why it fits DevCollab.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Possible alternatives
+      description: What workarounds or different approaches have you considered?
+    validations:
+      required: true
+  - type: dropdown
+    id: components
+    attributes:
+      label: Affected components
+      description: Select the primary area. List additional areas in the context field.
+      options:
+        - Web application
+        - Server
+        - Yjs and Socket.IO collaboration
+        - Documentation or contributor tooling
+        - Deployment or operations
+        - Security
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: contribution
+    attributes:
+      label: Willingness to contribute
+      options:
+        - I can open a pull request
+        - I can help with design or testing
+        - I cannot contribute this change
+        - Unsure
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Add examples, constraints, links, or mock-ups that clarify the request. Do not include secrets or private room content.

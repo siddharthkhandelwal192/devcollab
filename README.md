@@ -1,340 +1,215 @@
-# DevCollab — Real-Time Collaborative Code Editor
+# DevCollab
 
-> A production-oriented collaborative coding environment where multiple developers can write, edit, and execute code together in real time — with conflict-free synchronization, isolated execution, and room-based session management.
+DevCollab is an early-stage, room-based collaborative code editor. A Next.js
+client embeds Monaco, while an Express and Socket.IO server relays Yjs document
+and awareness updates between participants.
 
+The repository is a working prototype, not a production-hardened service. No
+public deployment has been verified.
 
+## The problem DevCollab solves
 
-**[Live Demo](https://claude.ai/chat/9b42b701-9747-4e54-98a3-3807d3cec669#)** · **[Frontend Repo](https://claude.ai/chat/9b42b701-9747-4e54-98a3-3807d3cec669#)** · **[Backend Repo](https://claude.ai/chat/9b42b701-9747-4e54-98a3-3807d3cec669#)**
+Pairing or teaching remotely often requires collaborators to share a code
+document without overwriting one another's changes. DevCollab gives
+participants a room ID, a shared Monaco editor, and a live participant list.
+Yjs provides conflict-free merging when edits arrive concurrently.
 
----
+## Key features
 
-## Screenshots
+- Create a room through the server and join it by room ID.
+- Edit a shared Yjs text document in Monaco.
+- Synchronize document and awareness updates over Socket.IO WebSockets.
+- Display active participants using Yjs awareness state.
+- Reconnect Socket.IO clients and resynchronize Yjs state.
+- Select JavaScript, Python, or Java syntax highlighting.
+- Check server liveness through `GET /healthz`.
 
-
-| Landing Page | Collaborative Editor | Room UI |
-| ------------ | -------------------- | ------- |
-|              |                      |         |
-
-
-> *Screenshots coming soon — run locally with the setup guide below.*
-
----
-
-## What It Does
-
-DevCollab lets multiple users open the same room and edit code together — changes from any participant propagate to all others instantly, without conflicts or overwrites. Each room runs an independent session; users can reconnect after a network drop and resume without losing state.
-
-The code execution layer runs submitted code inside Docker containers — each run is isolated, memory-limited, and streamed back to all participants in the session as it executes.
-
----
-
-## Features
-
-- **Real-time collaborative editing** — changes sync across all connected clients with sub-100ms round-trip latency on a local network
-- **CRDT-based conflict resolution** — built on Yjs, which merges concurrent edits mathematically without locking or last-write-wins collisions
-- **Monaco Editor integration** — the same editor that powers VS Code, with syntax highlighting, autocompletion, and multi-language support
-- **Reconnect-safe WebSocket lifecycle** — clients that disconnect mid-session re-sync to the current document state on reconnect, no manual refresh needed
-- **Room-based session isolation** — each room maintains its own document state, participant list, and execution context; rooms don't bleed into each other
-- **Awareness and presence** — users see who else is active in the room (presence indicators, with cursor awareness infrastructure ready to extend)
-- **Multi-language execution** — Python, JavaScript, and Java are supported in the execution sandbox, with per-language memory limits
-- **Sandboxed code execution** — each submission spawns a fresh Docker container; stdout and stderr stream live to all participants in the room
-- **Redis pub/sub for state distribution** — room state is managed through Redis, keeping sessions consistent across server restarts and multiple connections
-
----
+Language selection changes editor highlighting only. DevCollab does not
+currently execute user-supplied code.
 
 ## Architecture
 
-```
-┌─────────────────────────────────────────────────────────┐
-│                        CLIENT                           │
-│                                                         │
-│   Next.js + TypeScript                                  │
-│   Monaco Editor  ←→  Yjs Doc  ←→  y-socket.io Provider │
-│                              ↕                          │
-│              Awareness (presence state)                 │
-└──────────────────────┬──────────────────────────────────┘
-                       │  WebSocket (Socket.io)
-┌──────────────────────▼──────────────────────────────────┐
-│                      SERVER                             │
-│                                                         │
-│   Express + Socket.io                                   │
-│   Yjs Document Map  ←→  Redis pub/sub                   │
-│   Room Registry  →  participant tracking                │
-│                                                         │
-│   Execution Service                                     │
-│   Docker SDK  →  spawn container per run                │
-│   stdout/stderr  →  streamed to room via socket         │
-└─────────────────────────────────────────────────────────┘
-
+```text
+Browser (Next.js, Monaco)
+  ├─ Y.Doc + Yjs Awareness
+  └─ custom Socket.IO Yjs provider
+                  │
+                  │ WebSocket
+                  ▼
+Express + Socket.IO server
+  ├─ POST /api/rooms
+  ├─ GET /healthz
+  ├─ in-memory participant registry
+  └─ in-memory Y.Doc and awareness state per room
 ```
 
-### Frontend
+The browser binds Monaco to the `monaco` Yjs text type. The custom provider
+encodes Yjs sync and awareness protocol messages and sends them through
+Socket.IO. The server keeps room state in the Node.js process and relays
+updates. Its in-memory stores are configured with a 30-minute idle TTL, but
+disconnect and cleanup behaviour needs automated coverage before it can be
+relied upon operationally.
 
-Built with Next.js and TypeScript. The editor component wraps Monaco and binds it to a Yjs document via the `y-monaco` binding — any keystroke immediately updates the shared Yjs document, which the provider then syncs to the server and broadcasts to peers.
+There is no authentication, authorization, database, Redis integration,
+horizontal-scaling coordination, or code-execution service in the current
+implementation. Restarting the server loses all room content.
 
-### Backend
+## Repository structure
 
-An Express + Socket.io server manages room lifecycle and document state. Each room maps to a `Y.Doc` instance stored in memory. When a client connects to a room, the server sends the current document state as an update; from that point, incremental updates flow bidirectionally.
-
-### WebSocket Layer
-
-Socket.io handles the transport. The server listens for `yjs-update` events, applies them to the server-side `Y.Doc`, and broadcasts the resulting update to all other clients in the room. Clients reconnecting after a drop receive a full document sync on rejoin.
-
-### Yjs Synchronization
-
-Yjs is a CRDT (Conflict-free Replicated Data Type) library. Rather than tracking operation order or locking documents during edits, Yjs represents text as a tree of operations that can always be merged — regardless of the order they arrive. Two users typing at the same position simultaneously produce a deterministic, non-conflicting result every time.
-
-```
-User A types "hello" at position 0
-User B types "world" at position 0  (concurrent, offline)
-
-Yjs merge result: "helloworld" or "worldhello"
-— deterministic, no conflict, no data loss
-
-```
-
-### Awareness / Presence
-
-Yjs ships an `Awareness` protocol alongside document sync. Each client broadcasts lightweight state objects (name, cursor position, active status) that peers receive without going through the main document. This is what powers presence indicators and is the foundation for collaborative cursors.
-
-### Room Lifecycle
-
-1. Client requests a room (creates or joins)
-2. Server initialises a `Y.Doc` for the room if one doesn't exist
-3. Server sends current document state to the joining client
-4. Client applies state, renders editor, binds awareness
-5. All subsequent edits flow as incremental Yjs updates
-6. On disconnect, room state persists in Redis until explicitly destroyed or TTL expires
-
----
-
-## Tech Stack
-
-### Frontend
-
-
-| Technology       | Purpose                              |
-| ---------------- | ------------------------------------ |
-| Next.js 14       | App framework, routing, SSR          |
-| TypeScript       | Type safety across components        |
-| Tailwind CSS     | Utility-first styling                |
-| Monaco Editor    | Code editor (VS Code engine)         |
-| Yjs + y-monaco   | CRDT document model + editor binding |
-| y-socket.io      | Yjs WebSocket provider               |
-| Socket.io Client | WebSocket transport                  |
-
-
-### Backend
-
-
-| Technology        | Purpose                               |
-| ----------------- | ------------------------------------- |
-| Node.js + Express | HTTP server and REST endpoints        |
-| Socket.io         | WebSocket server, room management     |
-| Yjs               | Server-side document state            |
-| Redis             | Room state persistence, pub/sub       |
-| Docker SDK        | Container spawning for code execution |
-
-
----
-
-## Real-Time Synchronization — How It Works
-
-Most collaborative editors solve conflicts with operational transformation (OT) — tracking every operation, its position, and applying a transformation function when operations collide. OT works, but it's complex to implement correctly and fragile under network partitions.
-
-DevCollab uses **Yjs**, a CRDT library that takes a different approach. Yjs represents the document as a graph of typed operations. Each insertion is tagged with a unique logical clock and a reference to its left/right neighbours in the document. When two clients merge their states, Yjs replays all operations in a consistent order — position conflicts resolve by their logical clocks, producing the same output on every client without coordination.
-
-```
-// Yjs document setup (client-side)
-const ydoc = new Y.Doc()
-const ytext = ydoc.getText('monaco')
-
-// Bind to Monaco
-const monacoBinding = new MonacoBinding(
-  ytext,
-  editor.getModel(),
-  new Set([editor]),
-  provider.awareness
-)
-
-// Yjs handles all merging — Monaco just renders the result
-
+```text
+devcollab/
+├── apps/
+│   ├── server/              # Express, Socket.IO, and server-side Yjs state
+│   │   └── src/
+│   │       ├── socket/      # room membership and Socket.IO handlers
+│   │       └── yjs/         # Yjs protocol and in-memory document store
+│   └── web/                 # Next.js App Router frontend
+│       └── src/
+│           ├── app/         # landing, create, join, and room routes
+│           └── lib/collab/  # browser-side Yjs Socket.IO provider
+├── DEPLOYMENT.md            # current deployment notes and limitations
+├── package.json             # npm workspace scripts
+└── package-lock.json        # npm dependency lockfile
 ```
 
-**What this means in practice:**
+This is an npm workspaces repository. Run installation and shared checks from
+the repository root.
 
-- Two users can type simultaneously with no locking
-- Network drops don't corrupt state — reconnecting clients merge cleanly
-- The server doesn't need to adjudicate conflicts — it's just a relay + state store
-- Awareness state (presence) travels on a separate channel, keeping the document sync channel lean
-
----
-
-## Local Development
+## Local installation
 
 ### Prerequisites
 
-- Node.js 18+
-- Docker (for code execution)
-- Redis (local or Docker)
+- Node.js 20 or newer
+- npm (the lockfile uses npm lockfile version 3)
 
-### Clone the repo
+Docker and Redis are not required by the current implementation.
 
 ```bash
-git clone https://github.com/siddkhandelwal/devcollab.git
+git clone https://github.com/siddharthkhandelwal192/devcollab.git
 cd devcollab
-
+npm ci
+cp apps/server/.env.example apps/server/.env
+cp apps/web/.env.example apps/web/.env.local
 ```
 
-### Backend setup
+The checked-in examples contain local development defaults.
+
+## Environment variables
+
+### Server (`apps/server/.env`)
+
+| Variable | Required | Default | Purpose |
+| --- | --- | --- | --- |
+| `NODE_ENV` | No | `development` | Runtime mode: `development`, `test`, or `production` |
+| `PORT` | No | `4000` | HTTP and Socket.IO listening port |
+| `CORS_ORIGIN` | No | `http://localhost:3000` | Exact browser origin allowed by HTTP and Socket.IO CORS |
+
+### Web (`apps/web/.env.local`)
+
+| Variable | Required | Local value | Purpose |
+| --- | --- | --- | --- |
+| `NEXT_PUBLIC_SERVER_HTTP` | Yes | `http://localhost:4000` | Base URL used to create rooms |
+| `NEXT_PUBLIC_SERVER_WS` | Yes | `http://localhost:4000` | Socket.IO server URL |
+
+Variables prefixed with `NEXT_PUBLIC_` are included in browser bundles and
+must never contain secrets. Do not commit real environment files.
+
+## Running without Docker
+
+Start the two workspaces in separate terminals:
 
 ```bash
-cd server
-npm install
-
+npm run dev:server
 ```
-
-Create a `.env` file in `/server`:
-
-```env
-PORT=4000
-REDIS_URL=redis://localhost:6379
-CLIENT_ORIGIN=http://localhost:3000
-
-```
-
-Start Redis (if not already running):
 
 ```bash
-docker run -d -p 6379:6379 redis:alpine
-
+npm run dev:web
 ```
 
-Start the backend:
+Open [http://localhost:3000](http://localhost:3000). Create a room, then open
+the same room in a second browser tab to exercise collaboration.
+
+On POSIX shells, `npm run dev` starts both development processes from one
+terminal. The separate commands make each service's output and shutdown
+behaviour clearer.
+
+## Running with Docker
+
+The repository does not currently include a `Dockerfile` or Compose
+configuration. Docker is therefore not a supported local startup path, and it
+is not needed for Redis or code execution because neither feature is
+implemented. Container packaging is planned; see the [roadmap](#roadmap).
+
+## Build and quality checks
+
+Run from the repository root:
 
 ```bash
-npm run dev
-
+npm run lint
+npm run typecheck
+npm run build
 ```
 
-### Frontend setup
+`npm run check` runs those three commands in sequence. No automated test suite
+or formatting checker is configured yet. Do not treat a successful build as a
+substitute for collaboration, reconnect, and multi-tab testing.
 
-```bash
-cd client
-npm install
+## Testing
 
-```
+There are currently no unit, integration, or end-to-end test files and no
+`npm test` script. Until tests are added, manually verify at least:
 
-Create a `.env.local` file in `/client`:
+1. The landing page loads.
+2. Creating a room redirects to `/room/<roomId>`.
+3. A second tab can join the same room.
+4. Edits and participant awareness appear in both tabs.
+5. Refreshing a tab reconnects and resynchronizes the active room.
+6. `GET http://localhost:4000/healthz` returns HTTP 200.
 
-```env
-NEXT_PUBLIC_SOCKET_URL=http://localhost:4000
+Contributions that change behaviour should add automated tests once the
+relevant test harness exists, or document the manual verification performed.
 
-```
+## Security considerations
 
-Start the frontend:
+Room IDs act as unverified bearer identifiers: anyone who knows or guesses one
+can join. The server has no authentication, authorization, rate limiting, or
+durable audit log. Room names and binary collaboration messages are
+user-controlled, while room state consumes server memory.
 
-```bash
-npm run dev
+Do not expose the current server to untrusted traffic without additional
+controls. Configure `CORS_ORIGIN` narrowly, put request and connection limits
+at the edge, avoid storing secrets in collaborative documents, and review
+[SECURITY.md](SECURITY.md) before deploying or adding code execution.
 
-```
+## Current project status
 
-Open `http://localhost:3000`, create a room, and open the same URL in a second tab to test collaboration.
-
----
-
-## Deployment
-
-### Frontend — Vercel
-
-```bash
-# From the /client directory
-vercel deploy
-
-```
-
-Set the following environment variable in the Vercel dashboard:
-
-```
-NEXT_PUBLIC_SOCKET_URL=https://your-backend-url.railway.app
-
-```
-
-### Backend — Railway / Render
-
-Push the `/server` directory to a new Railway or Render project. Set these environment variables:
-
-```
-PORT=4000
-REDIS_URL=redis://your-redis-instance:6379
-CLIENT_ORIGIN=https://your-frontend.vercel.app
-
-```
-
-Railway provides a managed Redis add-on — attach it to the service and the `REDIS_URL` is set automatically.
-
-> **Note:** WebSocket connections require a host that supports long-lived connections. Vercel serverless functions don't support this — always deploy the backend to Railway, Render, or Fly.io.
-
----
-
-## Engineering Highlights
-
-**Reconnect-safe collaboration.** When a client drops and reconnects, it doesn't receive a diff — it receives the full current document state as a Yjs update and merges it locally. The client's buffered local operations (if any) are then applied on top. This means no "edit lost during disconnect" bugs, which is a common failure mode in naive WebSocket editors.
-
-**CRDT over OT.** Choosing Yjs over a custom OT implementation cuts the correctness surface significantly. OT requires the server to transform every operation relative to every concurrent operation — O(n²) in the worst case. Yjs merges are O(n) and the server is effectively stateless between updates.
-
-**Distributed room state via Redis.** Room document state lives in Redis, not in the Express process's memory. This means the backend can restart without losing active sessions, and the architecture supports horizontal scaling with multiple server instances sharing state through Redis pub/sub.
-
-**Isolated execution per submission.** Each code run spawns a fresh Docker container using the Docker SDK — no shared process, no shared filesystem. Memory limits are set per container; if a submission exceeds the limit or times out, the container is killed and an error is streamed back. This prevents one bad submission from affecting other rooms.
-
-**WebSocket lifecycle management.** The server tracks connection state per room — join, leave, and disconnect events update the participant list and awareness state. Rooms with zero participants are marked idle; their state is retained in Redis with a TTL and cleaned up if no one reconnects.
-
----
+DevCollab is an early prototype with core multi-user editing and presence
+implemented. It has no tagged releases, verified hosted demo, automated tests,
+CI workflow, persistent storage, access control, Redis integration, or code
+execution. Deployment work is planned and the current
+[deployment guide](DEPLOYMENT.md) records the known limitations.
 
 ## Roadmap
 
-- [ ] **Collaborative cursors** — extend Yjs awareness to broadcast and render each user's cursor position and selection in the editor
-- [ ] **Persistent rooms** — move document state to a database (PostgreSQL) so rooms survive beyond Redis TTL and can be revisited
-- [ ] **Authentication** — user accounts with room ownership, invite links, and permission levels (view-only vs edit)
-- [ ] **Execution history** — log code runs per room session with output, timestamp, and submitter
-- [ ] **Language server integration** — LSP support for autocompletion and inline diagnostics in the collaborative editor
-- [ ] **Mobile layout** — responsive design for read-only viewing on smaller screens
+- Add automated unit, protocol, integration, and browser tests plus CI.
+- Validate room identifiers and user payloads; add rate and resource limits.
+- Add authentication, room authorization, and invite/access controls.
+- Add durable room persistence and an explicit data-retention policy.
+- Support multiple server instances with a tested coordination layer.
+- Add collaborative cursor and selection rendering.
+- Add documented Docker images and a local Compose setup.
+- Design and review a hardened sandbox before considering user-supplied code
+  execution.
 
----
+Roadmap items are intentions, not commitments or implemented features.
 
-## Project Structure
+## Contributing
 
-```
-devcollab/
-├── client/                  # Next.js frontend
-│   ├── components/
-│   │   ├── Editor.tsx       # Monaco + Yjs binding
-│   │   ├── Room.tsx         # Room UI and participant list
-│   │   └── Toolbar.tsx      # Language selector, run button
-│   ├── pages/
-│   │   ├── index.tsx        # Landing / room creation
-│   │   └── room/[id].tsx    # Collaborative editor page
-│   └── lib/
-│       └── socket.ts        # Socket.io client setup
-│
-└── server/                  # Express + Socket.io backend
-    ├── src/
-    │   ├── index.ts         # Server entry point
-    │   ├── rooms.ts         # Room registry and lifecycle
-    │   ├── yjs.ts           # Yjs document management
-    │   ├── execution.ts     # Docker execution engine
-    │   └── redis.ts         # Redis pub/sub setup
-    └── Dockerfile
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md), follow the
+[Code of Conduct](CODE_OF_CONDUCT.md), and use the issue forms before opening a
+pull request. Report vulnerabilities privately as described in
+[SECURITY.md](SECURITY.md).
 
-```
+## Licence
 
----
-
-## License
-
-MIT — feel free to fork, extend, and build on this.
-
----
-
- <p align="center">Built by <a href="https://github.com/siddkhandelwal">Siddharth Khandelwal</a></p>
-
+DevCollab is licensed under the [MIT License](LICENSE).

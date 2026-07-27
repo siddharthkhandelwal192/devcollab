@@ -1,13 +1,14 @@
-export default [
+import tseslint from "typescript-eslint";
+
+export default tseslint.config(
   {
-    files: ["**/*.ts"],
-    languageOptions: {
-      ecmaVersion: 2022,
-      sourceType: "module"
-    },
+    ignores: ["dist/**"]
+  },
+  ...tseslint.configs.recommended,
+  {
+    files: ["src/**/*.ts"],
     rules: {
       "no-console": "off"
     }
   }
-];
-
+);

@@ -47,7 +47,5 @@ setInterval(() => {
 }, 30_000).unref();
 
 server.listen(env.PORT, () => {
-  // eslint-disable-next-line no-console
   console.log(`[server] listening on :${env.PORT}`);
 });
-
